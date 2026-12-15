@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>电瓶车躲大鹅（暂定名）</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <h1>电瓶车躲大鹅</h1>
+      <p class="subtitle">按空格键跳跃，躲过大鹅，冲击全局排行榜！</p>
+    </header>
+
+    <section id="entry-panel" class="panel" aria-labelledby="entry-title">
+      <h2 id="entry-title" class="panel-title">开始游戏</h2>
+      <label class="field-label" for="nickname-input">玩家昵称</label>
+      <div class="nickname-row">
+        <input id="nickname-input" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="请输入 1-12 个字符的昵称">
+        <button id="random-nickname-btn" class="btn secondary" type="button">随机生成</button>
+      </div>
+      <p id="nickname-error" class="message error" role="alert" hidden></p>
+      <p id="start-status" class="message status" hidden></p>
+      <button id="start-btn" class="btn primary" type="button">开始游戏</button>
+    </section>
+
+    <section id="game-panel" class="panel game-panel" aria-label="游戏画面" hidden>
+      <div class="hud">当前分数：<span id="score-display" class="hud-score">0</span></div>
+      <canvas id="game-canvas" class="game-canvas" width="960" height="540" aria-label="电瓶车躲大鹅游戏画面"></canvas>
+      <p class="hint">按空格键跳跃躲避大鹅；前进速度与大鹅出现密度会随分数提高而增加。</p>
+    </section>
+
+    <section id="gameover-panel" class="panel" aria-labelledby="gameover-title" hidden>
+      <h2 id="gameover-title" class="panel-title">本局结束</h2>
+      <p class="result-line">最终分数：<span id="final-score-display" class="result-value">0</span></p>
+      <p class="result-line">持续时长：<span id="final-duration-display" class="result-value">0</span> 秒</p>
+      <p id="gameover-status" class="message status" hidden></p>
+      <button id="restart-btn" class="btn primary" type="button">再来一次</button>
+    </section>
+
+    <section class="leaderboard-section" aria-labelledby="leaderboard-title">
+      <div class="leaderboard-header">
+        <h2 id="leaderboard-title" class="panel-title">全局排行榜 · Top 10</h2>
+        <button id="leaderboard-refresh-btn" class="btn secondary small" type="button">刷新</button>
+      </div>
+      <p id="leaderboard-status" class="message status" hidden></p>
+      <div class="table-wrap">
+        <table class="leaderboard-table">
+          <thead>
+            <tr>
+              <th scope="col">名次</th>
+              <th scope="col">昵称</th>
+              <th scope="col">最高分</th>
+              <th scope="col">达成时间</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
