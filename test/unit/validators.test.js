@@ -34,6 +34,12 @@ test('isIsoUtcTimestamp: 合法性校验', () => {
   assert.equal(isIsoUtcTimestamp('2026-12-15T10:50:00+08:00'), false);
   assert.equal(isIsoUtcTimestamp('2026-12-15 10:50:00Z'), false);
   assert.equal(isIsoUtcTimestamp('2026-12-15T10:50:00.123456Z'), false);
+  assert.equal(isIsoUtcTimestamp('2026-12-15T10:50:00.1Z'), true);
+  assert.equal(isIsoUtcTimestamp('2024-02-29T23:59:59.999Z'), true);
+  assert.equal(isIsoUtcTimestamp('2025-02-29T00:00:00Z'), false);
+  assert.equal(isIsoUtcTimestamp('2026-02-31T00:00:00Z'), false);
+  assert.equal(isIsoUtcTimestamp('2026-13-01T00:00:00Z'), false);
+  assert.equal(isIsoUtcTimestamp('2026-12-15T24:00:00Z'), false);
   assert.equal(isIsoUtcTimestamp('not-a-date'), false);
   assert.equal(isIsoUtcTimestamp(1700000000000), false);
   assert.equal(isIsoUtcTimestamp(null), false);
@@ -47,6 +53,9 @@ test('parseScoreEvent: 结构与类型校验', () => {
   assert.equal(parseScoreEvent({ ...valid, seq: 1.5 }).ok, false);
   assert.equal(parseScoreEvent({ ...valid, seq: '1' }).ok, false);
   assert.equal(parseScoreEvent({ ...valid, scoreAfter: 1.2 }).ok, false);
+  assert.equal(parseScoreEvent({ ...valid, seq: 1e300 }).ok, false);
+  assert.equal(parseScoreEvent({ ...valid, seq: Number.MAX_SAFE_INTEGER + 2 }).ok, false);
+  assert.equal(parseScoreEvent({ ...valid, scoreAfter: 1e300 }).ok, false);
   assert.equal(parseScoreEvent({ ...valid, occurredAt: '2026-12-15' }).ok, false);
   assert.equal(parseScoreEvent({ seq: 1, scoreAfter: 1 }).ok, false);
   assert.equal(parseScoreEvent(null).ok, false);
@@ -73,6 +82,9 @@ test('parseFinishPayload: 合法与非法负载', () => {
   assert.equal(parseFinishPayload({ finalScore: 1.5, durationMs: 0 }).ok, false);
   assert.equal(parseFinishPayload({ finalScore: 0, durationMs: '10' }).ok, false);
   assert.equal(parseFinishPayload({ finalScore: 0, durationMs: 1.5 }).ok, false);
+  assert.equal(parseFinishPayload({ finalScore: 1e300, durationMs: 0 }).ok, false);
+  assert.equal(parseFinishPayload({ finalScore: 0, durationMs: 1e300 }).ok, false);
+  assert.equal(parseFinishPayload({ finalScore: 0, durationMs: Number.MAX_SAFE_INTEGER + 2 }).ok, false);
   assert.equal(parseFinishPayload({ finalScore: 0 }).ok, false);
   assert.equal(parseFinishPayload({ finalScore: 0, durationMs: 0, pendingEvents: {} }).ok, false);
   assert.equal(parseFinishPayload({ finalScore: 0, durationMs: 0, pendingEvents: [{ seq: 0, scoreAfter: 0, occurredAt: '2026-12-15T10:50:00Z' }] }).ok, false);

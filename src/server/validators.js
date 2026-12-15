@@ -13,14 +13,20 @@ export function normalizeNickname(raw) {
 export function isIsoUtcTimestamp(value) {
   if (typeof value !== 'string' || !ISO_UTC_RE.test(value)) return false;
   const parsed = Date.parse(value);
-  return Number.isFinite(parsed);
+  if (!Number.isFinite(parsed)) return false;
+  const canonical = new Date(parsed).toISOString();
+  const withoutZone = value.slice(0, -1);
+  const dotIndex = withoutZone.indexOf('.');
+  const dateTimePart = dotIndex === -1 ? withoutZone : withoutZone.slice(0, dotIndex);
+  const fraction = dotIndex === -1 ? '' : withoutZone.slice(dotIndex + 1);
+  return dateTimePart === canonical.slice(0, 19) && fraction.padEnd(3, '0') === canonical.slice(20, 23);
 }
 
 export function parseScoreEvent(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false };
   const { seq, scoreAfter, occurredAt } = raw;
-  if (!Number.isInteger(seq) || seq < 1) return { ok: false };
-  if (!Number.isInteger(scoreAfter)) return { ok: false };
+  if (!Number.isSafeInteger(seq) || seq < 1) return { ok: false };
+  if (!Number.isSafeInteger(scoreAfter)) return { ok: false };
   if (!isIsoUtcTimestamp(occurredAt)) return { ok: false };
   return { ok: true, value: { seq, scoreAfter, occurredAt } };
 }
@@ -28,8 +34,8 @@ export function parseScoreEvent(raw) {
 export function parseFinishPayload(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false };
   const { finalScore, durationMs, pendingEvents } = raw;
-  if (!Number.isInteger(finalScore) || finalScore < 0) return { ok: false };
-  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || !Number.isInteger(durationMs)) return { ok: false };
+  if (!Number.isSafeInteger(finalScore) || finalScore < 0) return { ok: false };
+  if (!Number.isSafeInteger(durationMs)) return { ok: false };
   const events = [];
   if (pendingEvents !== undefined) {
     if (!Array.isArray(pendingEvents)) return { ok: false };
