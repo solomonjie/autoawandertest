@@ -1,0 +1,21 @@
+{
+  "name": "ebike-dodge-goose",
+  "version": "1.0.0",
+  "private": true,
+  "description": "电瓶车躲大鹅（暂定名）：浏览器单机小游戏 + 服务端对局记录与全局排行榜",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server/server.js",
+    "test:unit": "node --test \"test/unit/*.test.js\"",
+    "test:integration": "node --test \"test/integration/*.test.js\"",
+    "test:server": "node --test \"test/unit/*.test.js\" \"test/integration/*.test.js\"",
+    "test:e2e": "node --test --test-concurrency=1 \"test/e2e/*.test.js\"",
+    "test": "node --test \"test/unit/*.test.js\" \"test/integration/*.test.js\""
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
