@@ -24,6 +24,7 @@ export class GameEngine {
       height: player.height,
       vy: 0,
       onGround: true,
+      jumpsUsed: 0,
     };
     this.geese = [];
     this.spawnTimerMs = 0;
@@ -38,7 +39,9 @@ export class GameEngine {
   }
 
   jump() {
-    if (!this.running || !this.player.onGround) return false;
+    if (!this.running) return false;
+    if (this.player.jumpsUsed >= this.config.maxJumps) return false;
+    this.player.jumpsUsed += 1;
     this.player.vy = -this.config.jumpVelocity;
     this.player.onGround = false;
     return true;
@@ -84,6 +87,7 @@ export class GameEngine {
         player.y = groundTop;
         player.vy = 0;
         player.onGround = true;
+        player.jumpsUsed = 0;
       }
     }
 
