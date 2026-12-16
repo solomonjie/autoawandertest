@@ -67,7 +67,7 @@ test('难度曲线：速度随分数单调提升并在上限封顶，生成间�
   }
 });
 
-test('游戏初始化、跳跃物理与落地，空中不可二段跳', () => {
+test('游戏初始化、跳跃物理与落地，默认最多 3 段连跳', () => {
   const { engine } = makeEngine();
   const initial = engine.getState();
   assert.equal(initial.running, false);
@@ -75,6 +75,7 @@ test('游戏初始化、跳跃物理与落地，空中不可二段跳', () => {
   assert.equal(initial.elapsedMs, 0);
   assert.equal(initial.player.onGround, true);
   assert.equal(initial.player.vy, 0);
+  assert.equal(initial.player.jumpsUsed, 0);
   assert.equal(initial.speed, 200);
   assert.equal(initial.spawnIntervalMs, 3000);
   assert.equal(engine.jump(), false);
@@ -83,7 +84,13 @@ test('游戏初始化、跳跃物理与落地，空中不可二段跳', () => {
   freezeSpawn(engine);
   assert.equal(engine.getState().running, true);
   assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 1);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 2);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 3);
   assert.equal(engine.jump(), false);
+  assert.equal(engine.getState().player.jumpsUsed, 3);
 
   const groundTop = DEFAULT_GAME_CONFIG.groundY - DEFAULT_GAME_CONFIG.player.height;
   let minY = groundTop;
@@ -104,7 +111,172 @@ test('游戏初始化、跳跃物理与落地，空中不可二段跳', () => {
   assert.ok(peakHeight > 150 && peakHeight < 230, `peak ${peakHeight}`);
   assert.equal(engine.getState().player.y, groundTop);
   assert.equal(engine.getState().player.vy, 0);
+  assert.equal(engine.getState().player.jumpsUsed, 0);
   assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 1);
+});
+
+test('多段跳：默认总 3 段，连续 3 次成功、第 4 次失败且状态不变（含空中下落中途）', () => {
+  assert.equal(DEFAULT_GAME_CONFIG.maxJumps, 3);
+  assert.equal(DEFAULT_GAME_CONFIG.jumpVelocity, 760);
+  const { engine } = makeEngine();
+  engine.start();
+  freezeSpawn(engine);
+
+  const results = [];
+  for (let i = 0; i < 3; i += 1) {
+    results.push(engine.jump());
+    const player = engine.getState().player;
+    assert.equal(player.jumpsUsed, i + 1);
+    assert.equal(player.vy, -DEFAULT_GAME_CONFIG.jumpVelocity);
+    assert.equal(player.onGround, false);
+  }
+  assert.deepEqual(results, [true, true, true]);
+
+  const exhausted = engine.getState().player;
+  assert.equal(engine.jump(), false, '第 4 次起跳应返回 false');
+  assert.deepEqual(engine.getState().player, exhausted, '段数用尽后 vy/y/onGround/jumpsUsed 不变');
+
+  let falling = null;
+  for (let i = 0; i < 200; i += 1) {
+    const result = engine.update(16);
+    assert.equal(result.gameOver, false);
+    if (result.state.player.vy > 0 && result.state.player.onGround === false) {
+      falling = result.state.player;
+      break;
+    }
+  }
+  assert.ok(falling !== null, '应能推进到空中下落阶段');
+  assert.equal(engine.jump(), false, '空中下落中途第 4 次起跳仍应返回 false');
+  const after = engine.getState().player;
+  assert.equal(after.vy, falling.vy);
+  assert.equal(after.y, falling.y);
+  assert.equal(after.onGround, falling.onGround);
+  assert.equal(after.jumpsUsed, falling.jumpsUsed);
+  assert.deepEqual(after, falling);
+});
+
+test('多段跳：落地重置段数后可再次完成 3 段跳', () => {
+  const { engine } = makeEngine();
+  engine.start();
+  freezeSpawn(engine);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.jump(), false);
+
+  let landed = null;
+  for (let i = 0; i < 200; i += 1) {
+    const result = engine.update(16);
+    assert.equal(result.gameOver, false);
+    if (result.state.player.onGround) {
+      landed = result.state.player;
+      break;
+    }
+  }
+  assert.ok(landed !== null, '3 段用尽后应落地');
+  assert.equal(landed.vy, 0);
+  assert.equal(landed.jumpsUsed, 0);
+  assert.equal(landed.y, DEFAULT_GAME_CONFIG.groundY - DEFAULT_GAME_CONFIG.player.height);
+
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 1);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 2);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 3);
+  assert.equal(engine.jump(), false);
+});
+
+test('多段跳：空中再跳将下落速度重置为 -jumpVelocity', () => {
+  const { engine } = makeEngine();
+  engine.start();
+  freezeSpawn(engine);
+  assert.equal(engine.jump(), true);
+
+  let falling = false;
+  for (let i = 0; i < 200 && !falling; i += 1) {
+    const result = engine.update(16);
+    assert.equal(result.gameOver, false);
+    falling = result.state.player.vy > 0 && result.state.player.onGround === false;
+  }
+  assert.ok(falling, '应进入空中下落阶段');
+  assert.ok(engine.getState().player.vy > 0);
+
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.vy, -DEFAULT_GAME_CONFIG.jumpVelocity);
+  assert.equal(engine.getState().player.jumpsUsed, 2);
+
+  falling = false;
+  for (let i = 0; i < 200 && !falling; i += 1) {
+    const result = engine.update(16);
+    assert.equal(result.gameOver, false);
+    falling = result.state.player.vy > 0 && result.state.player.onGround === false;
+  }
+  assert.ok(falling, '应再次进入空中下落阶段');
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.vy, -DEFAULT_GAME_CONFIG.jumpVelocity);
+  assert.equal(engine.getState().player.jumpsUsed, 3);
+  assert.equal(engine.jump(), false);
+});
+
+test('多段跳：maxJumps 可配置生效（2 段与 5 段）', () => {
+  assert.equal(DEFAULT_GAME_CONFIG.maxJumps, 3);
+
+  const { engine: two } = makeEngine({ config: { ...DEFAULT_GAME_CONFIG, maxJumps: 2 } });
+  two.start();
+  freezeSpawn(two);
+  const twoResults = [two.jump(), two.jump(), two.jump()];
+  assert.deepEqual(twoResults, [true, true, false]);
+  assert.equal(two.getState().player.jumpsUsed, 2);
+
+  const { engine: five } = makeEngine({ config: { ...DEFAULT_GAME_CONFIG, maxJumps: 5 } });
+  five.start();
+  freezeSpawn(five);
+  const fiveResults = [];
+  for (let i = 0; i < 5; i += 1) {
+    fiveResults.push(five.jump());
+    assert.equal(five.getState().player.jumpsUsed, i + 1);
+    assert.equal(five.getState().player.vy, -DEFAULT_GAME_CONFIG.jumpVelocity);
+  }
+  assert.deepEqual(fiveResults, [true, true, true, true, true]);
+  assert.equal(five.getState().player.jumpsUsed, 5);
+  assert.equal(five.jump(), false);
+  assert.equal(five.getState().player.jumpsUsed, 5);
+});
+
+test('多段跳：reset()/start() 归零 jumpsUsed，非运行态与碰撞结束后不可跳', () => {
+  const { engine } = makeEngine();
+  assert.equal(engine.getState().player.jumpsUsed, 0);
+  assert.equal(engine.jump(), false, '开局前 jump() 应返回 false');
+
+  engine.start();
+  freezeSpawn(engine);
+  assert.equal(engine.getState().player.jumpsUsed, 0);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 1);
+
+  engine.reset();
+  assert.equal(engine.getState().running, false);
+  assert.equal(engine.getState().player.jumpsUsed, 0);
+  assert.equal(engine.jump(), false, 'reset 后非运行态 jump() 应返回 false');
+  assert.equal(engine.getState().player.jumpsUsed, 0);
+
+  engine.start();
+  freezeSpawn(engine);
+  assert.equal(engine.getState().player.jumpsUsed, 0);
+  assert.equal(engine.jump(), true);
+  assert.equal(engine.getState().player.jumpsUsed, 1);
+
+  const player = engine.getState().player;
+  pushGoose(engine, { x: player.x + player.width - 10 });
+  const result = engine.update(16);
+  assert.equal(result.gameOver, true);
+  assert.equal(engine.getState().running, false);
+  const frozen = engine.getState().player;
+  assert.equal(engine.jump(), false, '碰撞结束后 jump() 应返回 false');
+  assert.deepEqual(engine.getState().player, frozen);
+  assert.equal(engine.getState().player.jumpsUsed, frozen.jumpsUsed);
 });
 
 test('帧间隔钳制：超大 delta 按 50ms 处理，非正/非法 delta 不推进，非运行态不更新', () => {

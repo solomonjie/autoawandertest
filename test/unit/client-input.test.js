@@ -90,3 +90,26 @@ test('输入控制：长按 repeat 仅阻止默认不重复触发；非激活态
   assert.equal(jumps, 1);
   controller.dispose();
 });
+
+test('输入控制：连续两次独立空格按下均触发跳跃（支撑空中连跳），repeat 长按不触发', () => {
+  const target = createFakeTarget();
+  let jumps = 0;
+  const controller = createInputController({ target, isActive: () => true, onJump: () => { jumps += 1; } });
+
+  const first = spaceEvent();
+  target.dispatch(first.event);
+  assert.equal(first.state.prevented, 1);
+  assert.equal(jumps, 1);
+
+  const second = spaceEvent();
+  target.dispatch(second.event);
+  assert.equal(second.state.prevented, 1);
+  assert.equal(jumps, 2);
+
+  const held = spaceEvent({ repeat: true });
+  target.dispatch(held.event);
+  assert.equal(held.state.prevented, 1);
+  assert.equal(jumps, 2);
+
+  controller.dispose();
+});
