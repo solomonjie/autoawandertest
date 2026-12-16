@@ -268,6 +268,82 @@ test('E2E Chrome：空格不滚动、Canvas 游戏循环、得分上报、碰撞
   }
 });
 
+test('E2E Chrome：多段跳全流程——地面起跳、空中连跳至上限、段数用尽无效、落地重置与提示文案', async () => {
+  const testApp = await createTestApp();
+  const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+  const page = await context.newPage();
+  const errors = attachErrorCollectors(page);
+  try {
+    await page.goto(testApp.url, { waitUntil: 'load' });
+    await page.waitForSelector('#entry-panel', { state: 'visible' });
+
+    const started = await startRound(page, '连跳玩家');
+    assert.equal(started.phase, 'playing');
+    // 初始可观测状态：onGround=true、jumpsUsed=0（FR-9）
+    assert.equal(started.player.onGround, true);
+    assert.equal(started.player.jumpsUsed, 0);
+
+    // 提示文案说明连跳玩法（拆解项 2 文案，未新增 DOM 元素）
+    const hint = await page.textContent('#game-panel .hint');
+    assert.match(hint, /连跳/);
+    assert.match(hint, /默认最多 3 段/);
+
+    await page.locator('#game-canvas').click({ position: { x: 300, y: 100 } });
+
+    // 第 1 段：地面起跳
+    await page.keyboard.press('Space');
+    const afterJump1 = await page.evaluate(() => window.__ebikeDebug.getState().player);
+    assert.equal(afterJump1.onGround, false);
+    assert.equal(afterJump1.jumpsUsed, 1);
+    assert.ok(afterJump1.vy < 0, `vy after jump1 ${afterJump1.vy}`);
+
+    // 第 2、3 段：空中连跳，每次力度相同（vy 重新置为负的起跳速度）
+    for (const expectedJumps of [2, 3]) {
+      await page.keyboard.press('Space');
+      const player = await page.evaluate(() => window.__ebikeDebug.getState().player);
+      assert.equal(player.jumpsUsed, expectedJumps, `jumpsUsed after ${expectedJumps}th jump`);
+      assert.equal(player.onGround, false);
+      assert.ok(player.vy < 0, `vy after ${expectedJumps}th jump ${player.vy}`);
+    }
+
+    // 第 4 次：段数用尽，按键无效——jumpsUsed 保持 3，vy 未被重置
+    // （空中无跳跃时 vy 受重力从 -760 单调回升，若第 4 段生效会被重置为 -760）
+    const beforeExhausted = await page.evaluate(() => window.__ebikeDebug.getState().player);
+    await page.keyboard.press('Space');
+    const afterExhausted = await page.evaluate(() => window.__ebikeDebug.getState().player);
+    assert.equal(afterExhausted.jumpsUsed, 3, '第 4 次按键不应新增跳跃段数');
+    assert.equal(afterExhausted.onGround, false);
+    assert.ok(afterExhausted.vy >= beforeExhausted.vy, `vy should not reset on exhausted press: ${beforeExhausted.vy} -> ${afterExhausted.vy}`);
+
+    // 落地重置：onGround=true、vy=0、jumpsUsed=0
+    await page.waitForFunction(
+      () => {
+        const player = window.__ebikeDebug.getState().player;
+        return player.onGround === true && player.vy === 0 && player.jumpsUsed === 0;
+      },
+      null,
+      { timeout: 5000 }
+    );
+    const landed = await page.evaluate(() => window.__ebikeDebug.getState().player);
+    assert.equal(landed.onGround, true);
+    assert.equal(landed.vy, 0);
+    assert.equal(landed.jumpsUsed, 0);
+
+    // 落地后可重新起跳（新腾空周期第 1 段）
+    await page.keyboard.press('Space');
+    const afterReland = await page.evaluate(() => window.__ebikeDebug.getState().player);
+    assert.equal(afterReland.onGround, false);
+    assert.equal(afterReland.jumpsUsed, 1);
+    assert.ok(afterReland.vy < 0, `vy after reland jump ${afterReland.vy}`);
+    await takeScreenshot(page, 'multi-jump-reland');
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+    await testApp.cleanup();
+  }
+});
+
 test('E2E Chrome：排行榜 Top 10 聚合、同名合并、跨刷新一致与 XSS 昵称纯文本渲染', async () => {
   const testApp = await createTestApp();
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });

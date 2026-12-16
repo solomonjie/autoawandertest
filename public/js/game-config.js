@@ -6,6 +6,7 @@ export const DEFAULT_GAME_CONFIG = Object.freeze({
   player: Object.freeze({ x: 140, width: 64, height: 44 }),
   jumpVelocity: 760,
   gravity: 1500,
+  maxJumps: 3,
   goose: Object.freeze({ width: 54, height: 38 }),
   speed: Object.freeze({ base: 200, perScore: 4, max: 340 }),
   spawn: Object.freeze({ baseIntervalMs: 3000, perScoreMs: 40, minIntervalMs: 1250 }),
