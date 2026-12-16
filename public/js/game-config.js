@@ -7,8 +7,8 @@ export const DEFAULT_GAME_CONFIG = Object.freeze({
   jumpVelocity: 760,
   gravity: 1500,
   goose: Object.freeze({ width: 54, height: 38 }),
-  speed: Object.freeze({ base: 220, perScore: 12, max: 440 }),
-  spawn: Object.freeze({ baseIntervalMs: 1700, perScoreMs: 40, minIntervalMs: 700 }),
+  speed: Object.freeze({ base: 200, perScore: 4, max: 340 }),
+  spawn: Object.freeze({ baseIntervalMs: 3000, perScoreMs: 40, minIntervalMs: 1250 }),
 });
 
 export function computeSpeed(score, config = DEFAULT_GAME_CONFIG) {
