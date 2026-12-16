@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DEFAULT_GAME_CONFIG, computeSpeed } from '../../public/js/game-config.js';
 import { createApp } from '../../src/server/server.js';
 
 export const silentLogger = { info() {}, warn() {}, error() {} };
@@ -104,8 +105,10 @@ export async function autoJumpToScore(page, targetScore, timeoutMs = 45000) {
       throw new Error(`autoJumpToScore timed out at score ${state.score}, target ${targetScore}`);
     }
     const player = state.player;
+    const speed = computeSpeed(state.score, DEFAULT_GAME_CONFIG);
+    const minJumpX = player ? player.x + player.width + Math.ceil(0.1 * speed) : 0;
     const threat = player
-      ? state.geese.find((goose) => !goose.passed && goose.x >= player.x + 100 && goose.x <= player.x + 150)
+      ? state.geese.find((goose) => !goose.passed && goose.x >= minJumpX && goose.x <= minJumpX + 30)
       : null;
     if (threat && player.onGround) {
       await page.keyboard.press('Space');

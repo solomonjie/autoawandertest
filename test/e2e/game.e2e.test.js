@@ -177,6 +177,11 @@ test('E2E Chrome：空格不滚动、Canvas 游戏循环、得分上报、碰撞
     assert.ok(endedDetail.round.finalScore >= 2, `finalScore ${endedDetail.round.finalScore}`);
     assert.ok(endedDetail.round.durationSeconds >= 1, `durationSeconds ${endedDetail.round.durationSeconds}`);
     assert.ok(endedDetail.round.endedAt);
+    const serverElapsedMs = Date.parse(endedDetail.round.endedAt) - Date.parse(endedDetail.round.startedAt);
+    assert.ok(
+      Math.abs(serverElapsedMs - endedDetail.round.durationSeconds * 1000) <= 2500,
+      `durationSeconds ${endedDetail.round.durationSeconds} should match real elapsed ${serverElapsedMs}ms`
+    );
     assert.equal(endedDetail.round.lastSeq, endedDetail.round.finalScore);
     assert.equal(endedDetail.scoreEvents.length, endedDetail.round.finalScore);
     assert.deepEqual(endedDetail.scoreEvents.map((e) => e.seq), Array.from({ length: endedDetail.round.finalScore }, (_, i) => i + 1));

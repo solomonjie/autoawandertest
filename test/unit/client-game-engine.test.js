@@ -34,26 +34,30 @@ function freezeSpawn(engine) {
 
 test('难度曲线：速度随分数单调提升并在上限封顶，生成间隔单调缩短并在下限封顶', () => {
   const cfg = DEFAULT_GAME_CONFIG;
-  assert.equal(computeSpeed(0, cfg), 220);
-  assert.equal(computeSpeed(5, cfg), 280);
-  assert.equal(computeSpeed(10, cfg), 340);
-  assert.equal(computeSpeed(15, cfg), 400);
-  assert.equal(computeSpeed(19, cfg), 440);
-  assert.equal(computeSpeed(20, cfg), 440);
-  assert.equal(computeSpeed(999, cfg), 440);
-  assert.equal(computeSpeed(-3, cfg), 220);
+  assert.equal(computeSpeed(0, cfg), 200);
+  assert.equal(computeSpeed(5, cfg), 220);
+  assert.equal(computeSpeed(10, cfg), 240);
+  assert.equal(computeSpeed(15, cfg), 260);
+  assert.equal(computeSpeed(19, cfg), 276);
+  assert.equal(computeSpeed(30, cfg), 320);
+  assert.equal(computeSpeed(35, cfg), 340);
+  assert.equal(computeSpeed(50, cfg), 340);
+  assert.equal(computeSpeed(999, cfg), 340);
+  assert.equal(computeSpeed(-3, cfg), 200);
 
-  assert.equal(computeSpawnIntervalMs(0, cfg), 1700);
-  assert.equal(computeSpawnIntervalMs(5, cfg), 1500);
-  assert.equal(computeSpawnIntervalMs(10, cfg), 1300);
-  assert.equal(computeSpawnIntervalMs(20, cfg), 900);
-  assert.equal(computeSpawnIntervalMs(25, cfg), 700);
-  assert.equal(computeSpawnIntervalMs(100, cfg), 700);
-  assert.equal(computeSpawnIntervalMs(-1, cfg), 1700);
+  assert.equal(computeSpawnIntervalMs(0, cfg), 3000);
+  assert.equal(computeSpawnIntervalMs(5, cfg), 2800);
+  assert.equal(computeSpawnIntervalMs(10, cfg), 2600);
+  assert.equal(computeSpawnIntervalMs(19, cfg), 2240);
+  assert.equal(computeSpawnIntervalMs(20, cfg), 2200);
+  assert.equal(computeSpawnIntervalMs(30, cfg), 1800);
+  assert.equal(computeSpawnIntervalMs(44, cfg), 1250);
+  assert.equal(computeSpawnIntervalMs(100, cfg), 1250);
+  assert.equal(computeSpawnIntervalMs(-1, cfg), 3000);
 
   let prevSpeed = -Infinity;
   let prevInterval = Infinity;
-  for (let score = 0; score <= 40; score += 1) {
+  for (let score = 0; score <= 60; score += 1) {
     const speed = computeSpeed(score, cfg);
     const interval = computeSpawnIntervalMs(score, cfg);
     assert.ok(speed >= prevSpeed, `speed at ${score}`);
@@ -71,8 +75,8 @@ test('游戏初始化、跳跃物理与落地，空中不可二段跳', () => {
   assert.equal(initial.elapsedMs, 0);
   assert.equal(initial.player.onGround, true);
   assert.equal(initial.player.vy, 0);
-  assert.equal(initial.speed, 220);
-  assert.equal(initial.spawnIntervalMs, 1700);
+  assert.equal(initial.speed, 200);
+  assert.equal(initial.spawnIntervalMs, 3000);
   assert.equal(engine.jump(), false);
 
   engine.start();
@@ -168,11 +172,11 @@ test('计分：随分数提升更新速度与生成间隔', () => {
   engine.start();
   freezeSpawn(engine);
   engine.score = 20;
-  assert.equal(engine.getState().speed, 440);
-  assert.equal(engine.getState().spawnIntervalMs, 900);
+  assert.equal(engine.getState().speed, 280);
+  assert.equal(engine.getState().spawnIntervalMs, 2200);
   engine.score = 50;
-  assert.equal(engine.getState().speed, 440);
-  assert.equal(engine.getState().spawnIntervalMs, 700);
+  assert.equal(engine.getState().speed, 340);
+  assert.equal(engine.getState().spawnIntervalMs, 1250);
 });
 
 test('碰撞结束：贴地撞鹅立即结束且状态冻结', () => {
@@ -212,7 +216,8 @@ test('自动操作循环：持续跳跃可得分并产生连续事件序列', ()
   while (steps < 3000) {
     const state = engine.getState();
     if (!state.running) break;
-    const threat = state.geese.find((g) => !g.passed && g.x >= state.player.x + 90 && g.x <= state.player.x + 140);
+    const minJumpX = state.player.x + state.player.width + Math.ceil(0.1 * state.speed);
+    const threat = state.geese.find((g) => !g.passed && g.x >= minJumpX && g.x <= minJumpX + 30);
     if (threat && state.player.onGround) engine.jump();
     const result = engine.update(16);
     totalEvents = totalEvents.concat(result.events);
@@ -223,4 +228,32 @@ test('自动操作循环：持续跳跃可得分并产生连续事件序列', ()
   assert.deepEqual(totalEvents.map((e) => e.seq), totalEvents.map((_, i) => i + 1));
   assert.ok(totalEvents.every((e) => e.scoreAfter === e.seq && !Number.isNaN(Date.parse(e.occurredAt))));
   assert.equal(engine.getState().score, totalEvents.length);
+});
+
+test('单局节奏回归：19 分耗时约 1 分钟且高分段仍可稳定躲避', () => {
+  const cfg = DEFAULT_GAME_CONFIG;
+  const airtimeMs = (2 * cfg.jumpVelocity / cfg.gravity) * 1000;
+  const worstSpawnIntervalMs = computeSpawnIntervalMs(10000, cfg) * 0.85;
+  assert.ok(worstSpawnIntervalMs > airtimeMs, `min spawn interval ${worstSpawnIntervalMs}ms must exceed jump airtime ${airtimeMs}ms`);
+
+  const engine = new GameEngine({ config: cfg, rng: () => 0.5 });
+  engine.start();
+  let timeAt19 = null;
+  let steps = 0;
+  while (engine.running && engine.score < 30 && steps < 20000) {
+    const state = engine.getState();
+    const minJumpX = state.player.x + state.player.width + Math.ceil(0.1 * state.speed);
+    const threat = state.geese.find((g) => !g.passed && g.x >= minJumpX && g.x <= minJumpX + 30);
+    if (threat && state.player.onGround) engine.jump();
+    const result = engine.update(16);
+    steps += 1;
+    for (const event of result.events) {
+      if (event.scoreAfter === 19 && timeAt19 === null) timeAt19 = result.state.elapsedMs;
+    }
+    if (result.gameOver) break;
+  }
+  assert.equal(engine.getState().running, true, '按节奏起跳的玩家应能通过 19 分并继续存活到 30 分');
+  assert.ok(engine.score >= 30, `score should reach 30, got ${engine.score}`);
+  assert.ok(timeAt19 !== null, 'should reach score 19');
+  assert.ok(timeAt19 >= 45000 && timeAt19 <= 70000, `time to score 19 should be 45-70s, got ${timeAt19}ms`);
 });
