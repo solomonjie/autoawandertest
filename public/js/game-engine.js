@@ -34,7 +34,7 @@ export class GameEngine {
   start() {
     this.reset();
     this.running = true;
-    this.spawnTimerMs = computeSpawnIntervalMs(0, this.config) * 0.5;
+    this.spawnTimerMs = Math.max(computeSpawnIntervalMs(0, this.config) * 0.5, this.config.maxFrameDeltaMs);
     return this.getState();
   }
 
@@ -61,7 +61,8 @@ export class GameEngine {
     });
     this.nextGooseId += 1;
     const baseInterval = computeSpawnIntervalMs(this.score, this.config);
-    this.spawnTimerMs += baseInterval * (0.85 + this.rng() * 0.3);
+    // 增量下限 = 单帧最大扣减，保证 update() 的 while 循环每帧最多 2 次迭代（Issue #9）
+    this.spawnTimerMs += Math.max(baseInterval * (0.85 + this.rng() * 0.3), this.config.maxFrameDeltaMs);
   }
 
   update(deltaMs) {
