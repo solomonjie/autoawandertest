@@ -1,5 +1,13 @@
+const DEFAULT_MAX_FINISH_ATTEMPTS = 6;
+
 function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function retryExhaustedError(attempts, cause) {
+  const error = new Error(`finish failed after ${attempts} attempts`, { cause });
+  error.code = 'FINISH_RETRY_EXHAUSTED';
+  return error;
 }
 
 export class ScoreReporter {
@@ -11,6 +19,7 @@ export class ScoreReporter {
     sleep = defaultSleep,
     minRetryDelayMs = 200,
     maxRetryDelayMs = 2000,
+    maxFinishAttempts = DEFAULT_MAX_FINISH_ATTEMPTS,
   }) {
     this.roundId = roundId;
     this.postScore = postScore;
@@ -19,6 +28,7 @@ export class ScoreReporter {
     this.sleep = sleep;
     this.minRetryDelayMs = minRetryDelayMs;
     this.maxRetryDelayMs = maxRetryDelayMs;
+    this.maxFinishAttempts = maxFinishAttempts;
     this.outbox = [];
     this.draining = false;
     this.stopped = false;
@@ -69,6 +79,12 @@ export class ScoreReporter {
     }
   }
 
+  /**
+   * 结算上报（同一实例只发送一次，重复调用返回同一 Promise）。
+   * 非 4xx 失败按退避重试，超过 maxFinishAttempts 后以 code=FINISH_RETRY_EXHAUSTED
+   * reject（cause 为最后一次底层错误）；4xx 直接 reject。成功后停止上报。
+   * @returns {Promise<object>}
+   */
   finish({ finalScore, durationMs }) {
     if (!this.finishPromise) {
       this.finishRequest = { finalScore, durationMs };
@@ -79,7 +95,9 @@ export class ScoreReporter {
 
   async #runFinish() {
     let retryDelay = this.minRetryDelayMs;
+    let attempts = 0;
     for (;;) {
+      attempts += 1;
       const payload = {
         finalScore: this.finishRequest.finalScore,
         durationMs: this.finishRequest.durationMs,
@@ -94,6 +112,10 @@ export class ScoreReporter {
         const status = error?.status;
         if (typeof status === 'number' && status >= 400 && status < 500) {
           throw error;
+        }
+        // 服务器持续不可达时不能无限重试：超限即 reject，交由 UI 提示保存失败
+        if (attempts >= this.maxFinishAttempts) {
+          throw retryExhaustedError(attempts, error);
         }
         await this.sleep(retryDelay);
         retryDelay = Math.min(this.maxRetryDelayMs, retryDelay * 2);
