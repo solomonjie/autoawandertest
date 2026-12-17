@@ -296,6 +296,82 @@ test('帧间隔钳制：超大 delta 按 50ms 处理，非正/非法 delta 不�
   assert.equal(engine.getState().elapsedMs, 100);
 });
 
+function makeDegenerateSpawnConfig(spawn) {
+  return {
+    ...DEFAULT_GAME_CONFIG,
+    speed: { base: 0, perScore: 0, max: 0 },
+    spawn,
+  };
+}
+
+test('退化配置回归（Issue #9）：生成间隔为 0/负数时 update() 有限返回、计时器恒正、单帧生成 ≤ 2', () => {
+  const variants = [
+    { baseIntervalMs: 3000, perScoreMs: 40, minIntervalMs: 0 },
+    { baseIntervalMs: 3000, perScoreMs: 40, minIntervalMs: -1000 },
+    { baseIntervalMs: -1000, perScoreMs: 40, minIntervalMs: -1000 },
+  ];
+  for (const spawn of variants) {
+    const config = makeDegenerateSpawnConfig(spawn);
+    const label = JSON.stringify(spawn);
+    assert.ok(computeSpawnIntervalMs(100, config) <= 0, `precondition: interval at score 100 must be <= 0 for ${label}`);
+    const { engine } = makeEngine({ config });
+    engine.start();
+    assert.ok(engine.spawnTimerMs > 0, `start() seed must be > 0 for ${label}`);
+    engine.score = 100;
+
+    let totalSpawned = 0;
+    let maxSpawnedInFrame = 0;
+    for (let frame = 0; frame < 300; frame += 1) {
+      const before = engine.geese.length;
+      const result = engine.update(frame % 3 === 0 ? 50 : 16);
+      const spawned = result.state.geese.length - before;
+      totalSpawned += spawned;
+      maxSpawnedInFrame = Math.max(maxSpawnedInFrame, spawned);
+      assert.equal(result.gameOver, false);
+      assert.ok(engine.spawnTimerMs > 0, `spawnTimerMs must stay > 0 after frame ${frame} for ${label}`);
+    }
+    assert.ok(totalSpawned > 0, `degenerate config must still spawn geese for ${label}`);
+    assert.ok(maxSpawnedInFrame <= 2, `at most 2 geese per frame, got ${maxSpawnedInFrame} for ${label}`);
+    assert.ok(totalSpawned <= 600, `total spawned over 300 frames must be bounded, got ${totalSpawned} for ${label}`);
+    assert.equal(engine.geese.length, totalSpawned, `speed 0 keeps every goose on screen for ${label}`);
+  }
+});
+
+test('退化配置回归（Issue #9）：增量与 start() 种子下限恰为 maxFrameDeltaMs，边界帧恰好生成 2 只', () => {
+  const clamp = DEFAULT_GAME_CONFIG.maxFrameDeltaMs;
+  const config = makeDegenerateSpawnConfig({ baseIntervalMs: -1000, perScoreMs: 40, minIntervalMs: -1000 });
+  assert.equal(computeSpawnIntervalMs(0, config), -1000);
+  const { engine } = makeEngine({ config });
+  engine.start();
+  assert.equal(engine.spawnTimerMs, clamp, 'start() seed clamped to maxFrameDeltaMs');
+
+  engine.score = 100;
+  engine.spawnTimerMs = 0;
+  engine.spawnGoose();
+  assert.equal(engine.spawnTimerMs, clamp, 'spawn increment clamped to maxFrameDeltaMs');
+
+  engine.geese.length = 0;
+  engine.spawnTimerMs = 0;
+  const boundary = engine.update(clamp);
+  assert.equal(boundary.state.geese.length, 2, 'timer 0 and dt = maxFrameDeltaMs exhausts exactly two iterations');
+  assert.equal(engine.spawnTimerMs, clamp);
+});
+
+test('默认配置不受 Issue #9 钳制影响：生成增量与 start() 种子保持原值', () => {
+  const { engine } = makeEngine();
+  engine.start();
+  assert.equal(engine.spawnTimerMs, 3000 * 0.5);
+
+  engine.spawnTimerMs = 0;
+  engine.spawnGoose();
+  assert.equal(engine.spawnTimerMs, 3000);
+
+  engine.score = 100;
+  engine.spawnTimerMs = 0;
+  engine.spawnGoose();
+  assert.equal(engine.spawnTimerMs, 1250);
+});
+
 test('计分：大鹅越过玩家 +1 分并生成递增 seq 事件，已通过不重复计分', () => {
   const occurredAt = '2026-12-15T10:00:00.000Z';
   const { engine } = makeEngine();
