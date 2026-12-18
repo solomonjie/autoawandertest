@@ -268,6 +268,65 @@ test('E2E Chrome：空格不滚动、Canvas 游戏循环、得分上报、碰撞
   }
 });
 
+test('E2E Chrome：服务器不可达时结算有界重试，超限后提示"成绩保存失败"且后台请求停止（#10）', async () => {
+  const testApp = await createTestApp();
+  const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });
+  const page = await context.newPage();
+  // 被中断的 finish 请求会产生预期的控制台资源错误，这里只收集未捕获异常
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(`pageerror: ${error.message}`));
+  try {
+    let finishRequests = 0;
+    await page.route('**/api/rounds/*/finish', async (route) => {
+      finishRequests += 1;
+      await route.abort('failed');
+    });
+    await page.goto(testApp.url, { waitUntil: 'load' });
+    await page.waitForSelector('#entry-panel', { state: 'visible' });
+
+    const started = await startRound(page, '断网玩家');
+    const roundId = started.roundId;
+    assert.equal(await page.isVisible('#gameover-status'), false);
+
+    // 不操作等待撞鹅结束：得分照常上报，仅 finish 不可达
+    await page.waitForFunction(() => window.__ebikeDebug.getState().phase === 'gameover', null, { timeout: 20000 });
+    const localScore = await page.textContent('#final-score-display');
+    assert.equal(await page.isVisible('#gameover-status'), false, '应先有界重试，而非立即提示失败');
+
+    // 默认 6 次尝试（退避 200/400/800/1600/2000 ≈ 5s）后 reject，由 UI 展示失败提示
+    await page.waitForFunction(
+      () => !document.getElementById('gameover-status').hidden && /成绩保存失败/.test(document.getElementById('gameover-status').textContent),
+      null,
+      { timeout: 15000 }
+    );
+    assert.equal(finishRequests, 6, `finish 请求次数 ${finishRequests}`);
+    assert.equal(await page.textContent('#final-score-display'), localScore, '本地成绩仍显示');
+    await takeScreenshot(page, 'gameover-finish-unreachable');
+
+    // 超限后后台不再发 finish 请求；服务端从未收到结算，对局保持 in_progress
+    await page.waitForTimeout(2500);
+    assert.equal(finishRequests, 6, `超限后仍有 finish 请求：${finishRequests}`);
+    const detail = await getJsonOk(testApp.url, `/api/rounds/${roundId}`);
+    assert.equal(detail.round.status, 'in_progress');
+
+    // 再来一次不受影响：服务端可达时正常开局，旧对局的失败结算不再重试
+    await page.click('#restart-btn');
+    await page.waitForFunction(
+      (oldId) => {
+        const state = window.__ebikeDebug.getState();
+        return state.phase === 'playing' && state.roundId && state.roundId !== oldId;
+      },
+      roundId,
+      { timeout: 10000 }
+    );
+    assert.equal(finishRequests, 6);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await context.close();
+    await testApp.cleanup();
+  }
+});
+
 test('E2E Chrome：多段跳全流程——地面起跳、空中连跳至上限、段数用尽无效、落地重置与提示文案', async () => {
   const testApp = await createTestApp();
   const context = await browser.newContext({ viewport: { width: 1000, height: 420 } });

@@ -259,6 +259,144 @@ test('ScoreReporter：finish 瞬时失败重试并退避，4xx 直接抛出且�
   assert.deepEqual(delays2, []);
 });
 
+test('ScoreReporter：finish 服务器永久不可达（网络错误）时最多尝试 6 次后 reject，不再无限请求', async () => {
+  const delays = [];
+  let finishAttempts = 0;
+  let lastError;
+  const reporter = new ScoreReporter({
+    roundId: 'r1',
+    postScore: async () => ({}),
+    finishRound: async () => {
+      finishAttempts += 1;
+      lastError = new TypeError('Failed to fetch');
+      throw lastError;
+    },
+    sendAbort: () => 'beacon',
+    sleep: async (ms) => {
+      delays.push(ms);
+      // 让出事件循环：若回归为无限循环，node:test 超时仍可触发
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+
+  const first = reporter.finish({ finalScore: 3, durationMs: 2000 });
+  await assert.rejects(
+    () => first,
+    (error) => error.code === 'FINISH_RETRY_EXHAUSTED' && error.cause === lastError && error.status === undefined
+  );
+  assert.equal(finishAttempts, 6);
+  assert.deepEqual(delays, [200, 400, 800, 1600, 2000]);
+
+  // reject 后不再有后台重试；再次调用 finish 返回同一 Promise，也不发新请求
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(finishAttempts, 6);
+  const second = reporter.finish({ finalScore: 3, durationMs: 2000 });
+  assert.equal(second, first);
+  await assert.rejects(() => second, (error) => error.code === 'FINISH_RETRY_EXHAUSTED');
+  assert.equal(finishAttempts, 6);
+});
+
+test('ScoreReporter：finish 持续 5xx 同样在 6 次后 reject，cause 保留最后一次 503', async () => {
+  const delays = [];
+  let finishAttempts = 0;
+  const reporter = new ScoreReporter({
+    roundId: 'r1',
+    postScore: async () => ({}),
+    finishRound: async () => {
+      finishAttempts += 1;
+      throw apiError(503, 'UNAVAILABLE');
+    },
+    sendAbort: () => 'beacon',
+    sleep: async (ms) => {
+      delays.push(ms);
+      // 让出事件循环：若回归为无限循环，node:test 超时仍可触发
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+  await assert.rejects(
+    () => reporter.finish({ finalScore: 1, durationMs: 1000 }),
+    (error) => error.code === 'FINISH_RETRY_EXHAUSTED' && error.cause?.status === 503 && error.cause?.code === 'UNAVAILABLE'
+  );
+  assert.equal(finishAttempts, 6);
+  assert.deepEqual(delays, [200, 400, 800, 1600, 2000]);
+});
+
+test('ScoreReporter：maxFinishAttempts 可配置，达到上限即 reject 且不再 sleep', async () => {
+  const delays = [];
+  let finishAttempts = 0;
+  const reporter = new ScoreReporter({
+    roundId: 'r1',
+    postScore: async () => ({}),
+    finishRound: async () => {
+      finishAttempts += 1;
+      throw new TypeError('Failed to fetch');
+    },
+    sendAbort: () => 'beacon',
+    maxFinishAttempts: 2,
+    sleep: async (ms) => {
+      delays.push(ms);
+      // 让出事件循环：若回归为无限循环，node:test 超时仍可触发
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+  await assert.rejects(
+    () => reporter.finish({ finalScore: 0, durationMs: 500 }),
+    (error) => error.code === 'FINISH_RETRY_EXHAUSTED'
+  );
+  assert.equal(finishAttempts, 2);
+  assert.deepEqual(delays, [200]);
+});
+
+test('ScoreReporter：finish 在最后一次允许的尝试成功时正常 resolve（边界）', async () => {
+  const delays = [];
+  let finishAttempts = 0;
+  const response = { roundId: 'r1', status: 'ended', finalScore: 4, durationSeconds: 3 };
+  const reporter = new ScoreReporter({
+    roundId: 'r1',
+    postScore: async () => ({}),
+    finishRound: async () => {
+      finishAttempts += 1;
+      if (finishAttempts < 6) throw apiError(503, 'UNAVAILABLE');
+      return response;
+    },
+    sendAbort: () => 'beacon',
+    sleep: async (ms) => {
+      delays.push(ms);
+      // 让出事件循环：若回归为无限循环，node:test 超时仍可触发
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+  assert.equal(await reporter.finish({ finalScore: 4, durationMs: 3000 }), response);
+  assert.equal(finishAttempts, 6);
+  assert.deepEqual(delays, [200, 400, 800, 1600, 2000]);
+});
+
+test('ScoreReporter：finish 重试中遇到 4xx 仍直接抛出原错误，不包装为超限错误', async () => {
+  const delays = [];
+  let finishAttempts = 0;
+  const reporter = new ScoreReporter({
+    roundId: 'r1',
+    postScore: async () => ({}),
+    finishRound: async () => {
+      finishAttempts += 1;
+      if (finishAttempts <= 2) throw apiError(503, 'UNAVAILABLE');
+      throw apiError(422, 'PENDING_EVENTS_INVALID');
+    },
+    sendAbort: () => 'beacon',
+    sleep: async (ms) => {
+      delays.push(ms);
+      // 让出事件循环：若回归为无限循环，node:test 超时仍可触发
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  });
+  await assert.rejects(
+    () => reporter.finish({ finalScore: 0, durationMs: 0 }),
+    (error) => error.status === 422 && error.code === 'PENDING_EVENTS_INVALID'
+  );
+  assert.equal(finishAttempts, 3);
+  assert.deepEqual(delays, [200, 400]);
+});
+
 test('ScoreReporter：abort 最多发送一次并透传选项', () => {
   const calls = [];
   const reporter = new ScoreReporter({
